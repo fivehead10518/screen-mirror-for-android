@@ -3,3 +3,5 @@
 !third_party/**/*.exe
 *.zip
 *.pdb
+# leere Kopien wie "build (1).ps1"
+* ([0-9]).*

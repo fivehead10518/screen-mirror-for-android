@@ -41,7 +41,7 @@ Copy-Item (Join-Path $src 'third_party\scrcpy\*') $appOut
 Set-Content (Join-Path $appOut 'VERSION.txt') $version -Encoding ASCII
 
 # 5. Dokumentation
-Copy-Item (Join-Path $src 'README.md'), (Join-Path $src 'README.de.md'), (Join-Path $src 'THIRD-PARTY-NOTICES.txt'), (Join-Path $src 'LICENSE') $release
+Copy-Item (Join-Path $src 'README.md'),(Join-Path $src 'THIRD-PARTY-NOTICES.txt'), (Join-Path $src 'LICENSE') $release
 
 # 6. Pruefung: keine persoenlichen Daten im Paket
 $pattern = '\b(?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b|C:\\Users\\|\\Users\\[^\\]+\\|@[a-z0-9-]+\.[a-z]{2,}'

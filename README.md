@@ -4,8 +4,6 @@ Shows the screen of your Android phone or tablet in a window on your Windows PC 
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
 finds the device by itself, even after a new IP address.
 
-(Deutsche Anleitung: `README.de.md`)
-
 ## Requirements
 
 - Windows 10 or 11 (64-bit, also on ARM)
