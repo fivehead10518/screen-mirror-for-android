@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.1
+# Screen Mirror for Android 1.0.2
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -11,7 +11,8 @@ finds the device by itself, even after a new IP address.
 ## Requirements
 
 - Windows 10 or 11 (64-bit, also on ARM)
-- Android device with USB debugging turned on, on the same Wi-Fi network as the PC – or connected by USB cable
+- Android device on the same Wi-Fi network as the PC, with *Wireless debugging* (Android 11 or later, no cable
+  needed) – or with *USB debugging* and a USB cable for the first start
 - No administrator rights needed, no app on the Android device
 
 Language: chosen automatically from the Windows display language – German if Windows is set to German,
@@ -31,15 +32,24 @@ Start menu → *Pin to taskbar*.
 
 ## First start (one time only)
 
+No cable needed (Android 11 or later):
+
 1. On the Android device, turn on **developer options**: *Settings → About phone* (or *About tablet*)
    *→ tap "Build number" 7 times*.
-2. *Settings → System → Developer options →* turn on **USB debugging**.
-3. Connect the device to the PC with a USB cable and allow the prompt on the device.
-4. Start the app (it is listed as *Android Screen Mirror* in the Start menu). It switches the device to Wi-Fi
-   mode – after that you can unplug the cable.
+2. *Settings → System → Developer options →* turn on **Wireless debugging**.
+3. Start the app (it is listed as *Android Screen Mirror* in the Start menu). If it does not find a device, click
+   **Pair device …**.
+4. On the device, tap *Wireless debugging → Pair device with pairing code*. Enter the 6-digit code in the app and
+   click **Pair** (the app fills in the address by itself; if not, type the address shown on the device).
+
+Alternatively with a USB cable (also for Android 10 and older): turn on **USB debugging** instead, connect the
+device, allow the prompt on the device and start the app. It switches the device to Wi-Fi mode – after that you
+can unplug the cable.
 
 If several Android devices can be reached, the app asks once which one to use and remembers your choice.
-Devices with *Wireless debugging* (Android 11 or later) that are already paired with this PC are found as well.
+Devices that are already paired with this PC (for example by
+[Mouse Bridge for Android](https://github.com/fivehead10518/mouse-bridge-for-android)) are found without pairing
+again.
 
 ## Usage
 
@@ -47,17 +57,22 @@ Devices with *Wireless debugging* (Android 11 or later) that are already paired 
   ratio of the device (no black bars). Its title is the name of the device.
 - The title bar follows the light/dark mode of Windows.
 - Clicking the app icon again while the window is open brings the window to the front.
-- New IP address of the device: found automatically. After restarting the device, Android turns off the
-  Wi-Fi mode – connect the cable once and start the app again.
+- New IP address of the device: found automatically. With *Wireless debugging*, Android picks a new port each time
+  it is turned on again – the app finds it by itself. If the device is not found, check that *Wireless debugging*
+  is still on (Android may turn it off after a change of Wi-Fi network).
+- Connected by USB cable only (USB debugging): after restarting the device, Android turns off the Wi-Fi mode –
+  connect the cable once and start the app again.
 
 ## Security and privacy
 
-- "USB debugging" gives connected PCs far-reaching access to the Android device. Only connect it to your own
-  PC; if you no longer use the app, turn off USB debugging and the developer options again.
+- "USB debugging" and "Wireless debugging" give connected PCs far-reaching access to the Android device. Only
+  pair it with your own PC; if you no longer use the app, turn off debugging and the developer options again.
 - To find the device after an IP change, the app checks the devices of your own local network (/24) for the
-  adb port 5555. Nothing is sent to the internet. Everything runs locally between the PC and the device.
-- Only this is stored: the serial number and the last IP address of the selected device in
-  `%APPDATA%\AndroidScreenMirror\device.json`. Delete this file to use a different device.
+  adb port 5555; to find a new *Wireless debugging* port, it checks the ports 30000–50000 of the last known
+  address of the device only. Nothing is sent to the internet. Everything runs locally between the PC and the
+  device.
+- Only this is stored: the serial number, the last IP address and the last *Wireless debugging* address of the
+  selected device in `%APPDATA%\AndroidScreenMirror\device.json`. Delete this file to use a different device.
 
 ## Uninstall
 

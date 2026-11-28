@@ -5,8 +5,11 @@
 # Gerätesuche:
 #   - Erster Start: alle erreichbaren Geräte (USB, bestehende WLAN-Verbindungen, Kabelloses Debugging,
 #     Heimnetz) einsammeln; bei mehreren fragt ein Aufgabendialog. Das Gerät wird gemerkt (Seriennummer).
-#   - Danach: bestehende Verbindung -> zuletzt bekannte IP -> USB (WLAN-Modus einschalten)
-#     -> Kabelloses Debugging -> neue IP im Heimnetz.
+#   - Danach: bestehende Verbindung -> zuletzt bekannte IP -> letzte Adresse von Kabellosem Debugging
+#     -> USB (WLAN-Modus einschalten) -> Kabelloses Debugging (mDNS) -> neue IP im Heimnetz
+#     -> Portsuche für Kabelloses Debugging auf der letzten IP (Android wählt den Port zufällig).
+#   - Ohne Kabel: Gerät mit Kopplungscode koppeln (Kabelloses Debugging, Android 11+), Knopf im Hinweis
+#     „Kein Android-Gerät gefunden“.
 # Einstellungen: %APPDATA%\AndroidScreenMirror\device.json  (löschen = anderes Gerät verwenden)
 # Dialoge: Windows-Aufgabendialog aus AndroidScreenMirror.Native.dll (gemeinsamer Kern, siehe source\shared).
 
@@ -44,13 +47,19 @@ if (-not $first) {
 }
 
 # ---------------------------------------------------------------- Einstellungen
+# serial = gemerktes Gerät, ip = letzte IP, addr = letzte Adresse (ip:port) von Kabellosem Debugging
 function Read-Config {
-    if (Test-Path $cfgFile) { try { return Get-Content $cfgFile -Raw | ConvertFrom-Json } catch { } }
-    return [pscustomobject]@{ serial = $null; ip = $null }
+    $c = $null
+    if (Test-Path $cfgFile) { try { $c = Get-Content $cfgFile -Raw | ConvertFrom-Json } catch { } }
+    if (-not $c) { $c = New-Object psobject }
+    foreach ($n in 'serial', 'ip', 'addr') {
+        if ($c.PSObject.Properties.Name -notcontains $n) { $c | Add-Member -NotePropertyName $n -NotePropertyValue $null }
+    }
+    return $c
 }
-function Save-Config($serial, $ip) {
+function Save-Config($serial, $ip, $addr) {
     New-Item -ItemType Directory -Force $dataDir | Out-Null
-    [pscustomobject]@{ serial = $serial; ip = $ip } | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
+    [pscustomobject]@{ serial = $serial; ip = $ip; addr = $addr } | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
 }
 $cfg = Read-Config
 
@@ -124,6 +133,143 @@ function Get-NetworkTargets {
     return $targets
 }
 
+function Test-Reachable([string]$ip) {
+    # Ping wirft eine Ausnahme statt „nicht erreichbar“, wenn der PC selbst kein Netz hat
+    try { return (New-Object System.Net.NetworkInformation.Ping).Send($ip, 800).Status -eq 'Success' } catch { return $false }
+}
+
+# Kabelloses Debugging: Android wählt den Port nach jedem Einschalten von WLAN/Debugging zufällig (30000-50000),
+# mDNS meldet ihn nicht zuverlässig. Alle Ports der IP in Blöcken prüfen (wie Mouse Bridge for Android, dort
+# gemessen ~3-13 s) und mit dem ersten offenen Port verbinden, hinter dem das (gemerkte) Gerät antwortet.
+function Find-WirelessDebugging([string]$ip) {
+    if (-not $ip) { return $null }
+    if (-not (Test-Port "${ip}:$port" 300) -and -not (Test-Reachable $ip)) { return $null }   # Gerät aus / schläft
+    for ($start = 30000; $start -lt 50000; $start += 2500) {
+        $probes = foreach ($p in $start..($start + 2499)) {
+            $c = [System.Net.Sockets.TcpClient]::new()
+            $t = $null; try { $t = $c.ConnectAsync($ip, $p) } catch { }
+            [pscustomobject]@{ Port = $p; Client = $c; Task = $t }
+        }
+        Start-Sleep -Milliseconds 600
+        $open = @($probes | Where-Object { $_.Task -and $_.Task.Status -eq 'RanToCompletion' } | ForEach-Object { $_.Port })
+        $probes | ForEach-Object { $_.Client.Close() }
+        foreach ($p in $open) { $s = Connect-Device "${ip}:$p"; if ($s) { return @("${ip}:$p", $s) } }
+    }
+    return $null
+}
+
+# ---------------------------------------------------------------- Koppeln mit Kopplungscode (ohne Kabel)
+# Standard-Windows-Steuerelemente (WinForms) - der Aufgabendialog hat keine Eingabefelder. adb läuft dabei im
+# Hintergrund, damit das Fenster nie hängt. Rückgabe: IP des gekoppelten Geräts oder $null.
+function Start-AdbAsync([string]$arguments) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $adb, $arguments
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    return [pscustomobject]@{ Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync(); Started = [DateTime]::Now }
+}
+function Get-AdbAsyncResult($job) {
+    if (-not $job.Process.HasExited) { return $null }
+    return ($job.Out.Result + $job.Err.Result)
+}
+
+function Show-Pairing {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    # WinForms skaliert mit der System-DPI (wie Mouse Bridge for Android); danach zurück auf Per-Monitor
+    [WinNative.Win]::SetThreadDpiAwarenessContext([IntPtr](-2)) | Out-Null
+    Invoke-Adb start-server | Out-Null
+
+    $f = New-Object System.Windows.Forms.Form
+    $f.SuspendLayout()
+    $f.Text = (T 'Gerät koppeln - ' 'Pair device - ') + $appName
+    $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.StartPosition = 'CenterScreen'; $f.ClientSize = New-Object System.Drawing.Size(560, 300)
+    $f.Font = [System.Drawing.SystemFonts]::MessageBoxFont                  # Windows-Dialogschrift (Segoe UI)
+    try { $f.Icon = New-Object System.Drawing.Icon (Join-Path $dir 'icon.ico') } catch { }
+    $intro = New-Object System.Windows.Forms.Label
+    $intro.SetBounds(16, 12, 528, 140)
+    $nl = "`r`n"
+    $intro.Text = T ('So verbinden Sie Ihr Android-Gerät ohne Kabel (einmalig, Android 11 oder neuer):' + $nl +
+                     '1.  Gerät und PC im selben WLAN.' + $nl +
+                     '2.  Am Gerät Entwickleroptionen einschalten: Einstellungen > „Über das Telefon“ bzw. „Über das Tablet“ > 7-mal auf „Build-Nummer“ tippen.' + $nl +
+                     '3.  Einstellungen > System > Entwickleroptionen > „Debugging über WLAN“ einschalten.' + $nl +
+                     '4.  Dort „Gerät über Kopplungscode koppeln“ antippen. Das Gerät zeigt einen 6-stelligen Code.' + $nl +
+                     '5.  Code unten eingeben und „Koppeln“ klicken.') `
+                    ('How to connect your Android device without a cable (one time only, Android 11 or later):' + $nl +
+                     '1.  Device and PC on the same Wi-Fi network.' + $nl +
+                     '2.  Turn on developer options on the device: Settings > "About phone" or "About tablet" > tap "Build number" 7 times.' + $nl +
+                     '3.  Settings > System > Developer options > turn on "Wireless debugging".' + $nl +
+                     '4.  There, tap "Pair device with pairing code". The device shows a 6-digit code.' + $nl +
+                     '5.  Enter the code below and click "Pair".')
+    $g = New-Object System.Windows.Forms.GroupBox
+    $g.Text = T 'Koppeln (WLAN)' 'Pair (Wi-Fi)'; $g.SetBounds(12, 156, 536, 100)
+    $lAddr = New-Object System.Windows.Forms.Label; $lAddr.Text = T 'Kopplungsadresse:' 'Pairing address:'; $lAddr.SetBounds(12, 28, 120, 20)
+    $tAddr = New-Object System.Windows.Forms.TextBox; $tAddr.SetBounds(136, 25, 180, 23)
+    $lCode = New-Object System.Windows.Forms.Label; $lCode.Text = 'Code:'; $lCode.SetBounds(330, 28, 42, 20)
+    $tCode = New-Object System.Windows.Forms.TextBox; $tCode.SetBounds(374, 25, 70, 23); $tCode.MaxLength = 6
+    $bPair = New-Object System.Windows.Forms.Button; $bPair.Text = T 'Koppeln' 'Pair'; $bPair.SetBounds(452, 23, 72, 25)
+    $lStat = New-Object System.Windows.Forms.Label; $lStat.SetBounds(12, 58, 512, 36)
+    $lStat.Text = T 'Suche Gerät im Kopplungsmodus …' 'Looking for a device in pairing mode …'
+    $g.Controls.AddRange(@($lAddr, $tAddr, $lCode, $tCode, $bPair, $lStat))
+    $bClose = New-Object System.Windows.Forms.Button; $bClose.Text = T 'Schließen' 'Close'; $bClose.SetBounds(436, 264, 112, 25)
+    $bClose.DialogResult = 'Cancel'
+    $f.Controls.AddRange(@($intro, $g, $bClose)); $f.CancelButton = $bClose; $f.AcceptButton = $bPair
+    # Maße gelten für 100 %; bei höherer Skalierung vergrößert WinForms Fenster und Steuerelemente passend
+    $f.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96); $f.AutoScaleMode = 'Dpi'; $f.ResumeLayout($false)
+
+    $state = @{ AddrTyped = $false; Mdns = $null; Pair = $null; PairedIp = $null }
+    $tAddr.Add_KeyPress({ $state.AddrTyped = $true })
+    $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 500
+    $timer.Add_Tick({
+        # Kopplungsadresse automatisch aus mDNS (_adb-tls-pairing) übernehmen
+        if ($state.Mdns) {
+            $r = Get-AdbAsyncResult $state.Mdns
+            if ($null -ne $r) {
+                $state.Mdns = $null
+                $pairLine = ($r -split "`n") | Where-Object { $_ -match '_adb-tls-pairing' -and $_ -match '(\d+\.\d+\.\d+\.\d+:\d+)' } | Select-Object -First 1
+                if ($pairLine -and $pairLine -match '(\d+\.\d+\.\d+\.\d+:\d+)') {
+                    if (-not $state.AddrTyped -and $tAddr.Text -ne $Matches[1]) { $tAddr.Text = $Matches[1] }
+                    if (-not $state.Pair) { $lStat.Text = T 'Gerät im Kopplungsmodus gefunden – Code eingeben und „Koppeln“ klicken.' 'Device in pairing mode found – enter the code and click "Pair".' }
+                } elseif (-not $state.Pair) {
+                    $lStat.Text = T 'Kein Gerät im Kopplungsmodus gefunden (Schritt 4) – oder die Adresse vom Gerät von Hand eingeben.' 'No device in pairing mode found (step 4) – or enter the address shown on the device.'
+                }
+            } elseif (([DateTime]::Now - $state.Mdns.Started).TotalSeconds -gt 8) { try { $state.Mdns.Process.Kill() } catch { }; $state.Mdns = $null }
+        } elseif (-not $state.Pair -and ([DateTime]::Now.Second % 2) -eq 0) {
+            $state.Mdns = Start-AdbAsync 'mdns services'
+        }
+        # Ergebnis von „adb pair“
+        if ($state.Pair) {
+            $r = Get-AdbAsyncResult $state.Pair
+            if ($null -eq $r -and ([DateTime]::Now - $state.Pair.Started).TotalSeconds -gt 25) { try { $state.Pair.Process.Kill() } catch { }; $r = '' }
+            if ($null -ne $r) {
+                $state.Pair = $null; $bPair.Enabled = $true; $tCode.Text = ''
+                if ($r -match 'Successfully paired') {
+                    $state.PairedIp = ($tAddr.Text.Trim() -split ':')[0]
+                    $f.DialogResult = 'OK'; $f.Close()
+                } else {
+                    $msg = $r.Trim(); if (-not $msg) { $msg = T 'keine Antwort' 'no response' }
+                    $lStat.Text = (T 'Koppeln fehlgeschlagen: ' 'Pairing failed: ') + $msg + (T ' – Code abgelaufen? Neuen Code am Gerät anzeigen lassen.' ' – code expired? Show a new code on the device.')
+                }
+            }
+        }
+    })
+    $bPair.Add_Click({
+        $a = $tAddr.Text.Trim(); $c = $tCode.Text.Trim()
+        if ($a -notmatch '^\d+\.\d+\.\d+\.\d+:\d+$' -or $c -notmatch '^\d{6}$') {
+            $lStat.Text = T 'Bitte die Kopplungsadresse (IP-Adresse:Port, wie am Gerät angezeigt) und den 6-stelligen Code eingeben.' 'Please enter the pairing address (IP address:port, as shown on the device) and the 6-digit code.'
+            return
+        }
+        $bPair.Enabled = $false; $lStat.Text = T 'Kopple …' 'Pairing …'
+        $state.Pair = Start-AdbAsync "pair $a $c"
+    })
+    $f.Add_Shown({ $state.Mdns = Start-AdbAsync 'mdns services'; $timer.Start(); $f.Activate() })
+    [void]$f.ShowDialog()
+    $timer.Stop(); $timer.Dispose(); $f.Dispose()
+    [WinNative.Win]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
+    return $state.PairedIp
+}
+
 # Auswahl per Aufgabendialog, wenn beim ersten Start mehrere Geräte erreichbar sind
 function Select-Device($list) {
     $page = New-Object WinNative.TaskDialogPage
@@ -174,6 +320,11 @@ function Find-Device {
             $s = Connect-Device $t
             if ($s) { [void]$all.Add([pscustomobject]@{ Id = $t; Network = $true; Serial = $s; Model = (Get-DeviceModel $t); Ours = $true }) }
         }
+        # Gerade gekoppelt (IP bekannt), aber per mDNS nicht gefunden: Port von Kabellosem Debugging suchen
+        if ($all.Count -eq 0 -and $cfg.ip) {
+            $w = Find-WirelessDebugging $cfg.ip
+            if ($w) { [void]$all.Add([pscustomobject]@{ Id = $w[0]; Network = $true; Serial = $w[1]; Model = (Get-DeviceModel $w[0]); Ours = $true }) }
+        }
         if ($all.Count -eq 0) { return $null }
         $unique = @($all | Sort-Object { -not $_.Network } | Group-Object Serial | ForEach-Object { $_.Group[0] })
         # Immer bestätigen lassen (auch bei nur einem Gerät): es könnte z. B. das Gerät eines anderen Programms sein
@@ -194,15 +345,23 @@ function Find-Device {
         $s = Connect-Device "$($cfg.ip):$port"; if ($s) { return @("$($cfg.ip):$port", $s) }
     }
 
-    # 3. Per USB angeschlossen? -> WLAN-Modus einschalten und per WLAN verbinden
+    # 3. Letzte Adresse von Kabellosem Debugging (gilt, bis WLAN oder Debugging am Gerät neu eingeschaltet wird)
+    if ($cfg.addr) {
+        $s = Connect-Device $cfg.addr; if ($s) { return @($cfg.addr, $s) }
+    }
+
+    # 4. Per USB angeschlossen? -> WLAN-Modus einschalten und per WLAN verbinden
     $usb = $connected | Where-Object { -not $_.Network } | Select-Object -First 1
     if ($usb) { return (Use-UsbDevice $usb) }
 
-    # 4./5. Kabelloses Debugging oder neue IP im Heimnetz
+    # 5./6. Kabelloses Debugging (mDNS) oder neue IP im Heimnetz
     foreach ($t in (Get-NetworkTargets)) {
         $s = Connect-Device $t; if ($s) { return @($t, $s) }
     }
-    return $null
+
+    # 7. Kabelloses Debugging mit neuem Port auf der letzten IP
+    $lastIp = $cfg.ip; if (-not $lastIp -and $cfg.addr) { $lastIp = ($cfg.addr -split ':')[0] }
+    return (Find-WirelessDebugging $lastIp)
 }
 
 # ---------------------------------------------------------------- Gerät suchen
@@ -221,20 +380,29 @@ while ($true) {
     $page.Instruction = T 'Kein Android-Gerät gefunden' 'No Android device found'
     # Hinweis: Texte mit „…“ in einfachen Anführungszeichen (PowerShell 5.1 wertet „ und “ sonst als Stringende)
     $nl = [Environment]::NewLine
-    $page.Content = T ('• Ist „USB-Debugging“ in den Entwickleroptionen eingeschaltet?' + $nl +
-                       '• Ist das Gerät im selben WLAN wie dieser PC?' + $nl +
-                       '• Beim ersten Start und nach einem Neustart des Geräts: Schließen Sie es einmal per USB-Kabel an.') `
-                      ('• Is "USB debugging" turned on in Developer options?' + $nl +
-                       '• Is the device on the same Wi-Fi network as this PC?' + $nl +
-                       '• On first start and after restarting the device: connect it once with a USB cable.')
+    $page.Content = T ('• Ist das Gerät eingeschaltet und im selben WLAN wie dieser PC?' + $nl +
+                       '• Erstes Mal: „Debugging über WLAN“ einschalten und mit „Gerät koppeln …“ verbinden – oder das Gerät einmal per USB-Kabel anschließen („USB-Debugging“).' + $nl +
+                       '• Schon verbunden gewesen: Ist „Debugging über WLAN“ bzw. „USB-Debugging“ in den Entwickleroptionen noch eingeschaltet?') `
+                      ('• Is the device turned on and on the same Wi-Fi network as this PC?' + $nl +
+                       '• First time: turn on "Wireless debugging" and connect with "Pair device …" – or connect the device once with a USB cable ("USB debugging").' + $nl +
+                       '• Connected before: is "Wireless debugging" or "USB debugging" still turned on in Developer options?')
+    $page.Buttons.Add([WinNative.TaskDialogButton]::new(201, (T 'Gerät koppeln …' 'Pair device …')))
     $page.Buttons.Add([WinNative.TaskDialogButton]::new(200, (T 'Erneut suchen' 'Search again')))
     $page.CommonButtons = [WinNative.TaskDialogButtons]::Close
-    $page.DefaultButton = 200
-    if ([WinNative.TaskDialog]::Show($page) -ne 200) { exit }
+    $page.DefaultButton = if ($cfg.serial) { 200 } else { 201 }
+    $choice = [WinNative.TaskDialog]::Show($page)
+    if ($choice -eq 201) {
+        $pairedIp = Show-Pairing
+        if ($pairedIp) { $cfg.ip = $pairedIp; $cfg.addr = $null }   # danach: Port von Kabellosem Debugging auf dieser IP suchen
+        continue
+    }
+    if ($choice -ne 200) { exit }
 }
 $target, $serial = $found
 $ip = if ($target -match '^(\d+\.\d+\.\d+\.\d+):') { $Matches[1] } else { $cfg.ip }
-Save-Config $serial $ip
+# Adresse von Kabellosem Debugging merken (Port <> 5555); bei USB/5555 die bisherige behalten
+$addr = if ($target -match '^\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -ne $port) { $target } else { $cfg.addr }
+Save-Config $serial $ip $addr
 
 # Bildschirmgröße des Geräts (für das exakte Seitenverhältnis)
 $devW = 0; $devH = 0
