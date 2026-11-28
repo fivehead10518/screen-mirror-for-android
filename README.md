@@ -1,4 +1,4 @@
-# Android Screen Mirror 1.0.1
+# Screen Mirror for Android 1.0.1
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -16,7 +16,7 @@ otherwise English. This applies to the app and the installer; there is nothing t
 ## Installation
 
 1. Download `AndroidScreenMirror-<version>.zip` from the
-   [Releases page](https://github.com/fivehead10518/Screen-Mirror-for-Android/releases/latest) and unzip it.
+   [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest) and unzip it.
 2. Double-click `Setup.exe`. Windows may ask for confirmation ("Windows protected your PC" → *More info* →
    *Run anyway*) because the program is not signed.
 3. Choose whether you want a desktop shortcut and click **Install**.
@@ -31,7 +31,8 @@ Start menu → *Pin to taskbar*.
    *→ tap "Build number" 7 times*.
 2. *Settings → System → Developer options →* turn on **USB debugging**.
 3. Connect the device to the PC with a USB cable and allow the prompt on the device.
-4. Start Android Screen Mirror. The app switches the device to Wi-Fi mode – after that you can unplug the cable.
+4. Start the app (it is listed as *Android Screen Mirror* in the Start menu). It switches the device to Wi-Fi
+   mode – after that you can unplug the cable.
 
 If several Android devices can be reached, the app asks once which one to use and remembers your choice.
 Devices with *Wireless debugging* (Android 11 or later) that are already paired with this PC are found as well.
@@ -62,6 +63,8 @@ as well.
 ## Technology and licenses
 
 The app uses [scrcpy](https://github.com/Genymobile/scrcpy) and the Android Debug Bridge (adb). The installer
-and all dialogs use the Windows task dialog. Licenses of the included components: see
-`THIRD-PARTY-NOTICES.txt`. "Android" is a trademark of Google LLC; this program is not affiliated with Google
-or Microsoft.
+and all dialogs use the Windows task dialog.
+
+Screen Mirror for Android is licensed under the MIT License (`LICENSE`). Licenses of the included components
+in `third_party/`: see `THIRD-PARTY-NOTICES.txt`. "Android" is a trademark of Google LLC; this program is not
+affiliated with Google or Microsoft.
