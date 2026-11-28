@@ -5,7 +5,7 @@ use the device with the mouse and keyboard of the PC. One click on the icon in t
 finds the device by itself, even after a new IP address.
 
 <p align="center">
-  <img src="docs/how-it-works.svg" width="860" alt="A Windows PC with a window showing the screen of an Android phone next to it: the picture goes to the PC over Wi-Fi, mouse and keyboard input goes to the phone; a USB cable is needed only once for setup.">
+  <img src="docs/how-it-works.svg" width="860" alt="A Windows PC with a window showing the screen of an Android phone next to it: the picture goes to the PC over Wi-Fi, mouse and keyboard input goes to the phone.">
 </p>
 
 ## Requirements
