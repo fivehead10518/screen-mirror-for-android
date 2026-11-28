@@ -1,0 +1,391 @@
+// Installer fuer Android Screen Mirror (gleiches Muster wie Android Mouse Bridge).
+// Oberflaeche: ausschliesslich der Windows-Aufgabendialog (siehe shared\Native.cs).
+// Installation pro Benutzer, ohne Administratorrechte, mit Eintrag unter "Installierte Apps".
+//
+//   Setup.exe                    installieren (erwartet den Ordner "app" daneben)
+//   Setup.exe /quiet             still installieren
+//   Setup.exe /uninstall         deinstallieren (so ruft Windows es auf)
+//   Setup.exe /uninstall /quiet  still deinstallieren (Einstellungen bleiben erhalten)
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Threading;
+using Microsoft.Win32;
+using WinNative;
+
+[assembly: AssemblyTitle("Android Screen Mirror Setup")]
+[assembly: AssemblyDescription("Android Screen Mirror Setup")]
+[assembly: AssemblyProduct("Android Screen Mirror")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyInformationalVersion("1.0.1")]
+
+namespace AppSetup
+{
+    // ================================================================== App-spezifischer Teil
+    static class App
+    {
+        public const string Id = "AndroidScreenMirror";            // Ordner, Registry, App-ID
+        public const string Name = "Android Screen Mirror";        // Anzeigename (Startmenue, Taskleiste, Apps)
+        public const string Version = "1.0.1";
+        public const string Publisher = "Android Screen Mirror";
+        public const string Exe = "AndroidScreenMirror.exe";       // Starter im Installationsordner
+
+        public static string Description
+        {
+            get
+            {
+                return Lang.T(
+                    "Zeigt den Bildschirm Ihres Android-Geräts in einem Fenster auf diesem PC an – per WLAN oder USB. " +
+                    "Die App wird nur für Ihr Benutzerkonto installiert und benötigt keine Administratorrechte.",
+                    "Shows the screen of your Android device in a window on this PC – over Wi-Fi or USB. " +
+                    "It's installed for your user account only and doesn't need administrator rights.");
+            }
+        }
+
+        // Eine Option als Kontrollkaestchen auf der ersten Seite
+        public static string OptionText { get { return Lang.T("Verknüpfung auf dem Desktop erstellen", "Create a desktop shortcut"); } }
+        public static bool OptionDefault { get { return false; } }
+        public static bool OptionCurrent() { return File.Exists(DesktopLink); }
+        public static void ApplyOption(bool on)
+        {
+            if (on) AppModel.CreateShortcut(DesktopLink, Setup.LauncherPath, null, Setup.InstallDir, Setup.LauncherPath, Name, Id);
+            else if (File.Exists(DesktopLink)) File.Delete(DesktopLink);
+        }
+        public static void RemoveOption() { if (File.Exists(DesktopLink)) File.Delete(DesktopLink); }
+        static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk"); } }
+
+        public static string DoneText
+        {
+            get
+            {
+                return Lang.T(
+                    "Sie finden die App unter „Alle Apps“ im Startmenü. Zum Anheften an die Taskleiste: rechte Maustaste auf den Eintrag › „An Taskleiste anheften“.\n\n" +
+                    "Beim ersten Start: Schalten Sie in den Entwickleroptionen Ihres Android-Geräts „USB-Debugging“ ein und schließen Sie das Gerät einmal per USB-Kabel an. Danach verbindet sich die App auch per WLAN.",
+                    "You'll find the app under \"All apps\" in the Start menu. To pin it to the taskbar: right-click the entry › \"Pin to taskbar\".\n\n" +
+                    "On first start: turn on \"USB debugging\" in the developer options of your Android device and connect the device once with a USB cable. After that, the app also connects over Wi-Fi.");
+            }
+        }
+        public static string KeptText { get { return Lang.T("Ihre Einstellungen sind erhalten geblieben.", "Your settings have been kept."); } }
+        public static string UninstallText
+        {
+            get
+            {
+                return Lang.T("Entfernt das Programm, den Eintrag im Startmenü und die Desktop-Verknüpfung.",
+                              "This removes the program, its Start menu entry and its desktop shortcut.");
+            }
+        }
+        public static string DeleteSettingsText { get { return Lang.T("Auch Einstellungen löschen (gemerktes Gerät)", "Also delete settings (remembered device)"); } }
+        public static string UninstalledText
+        {
+            get
+            {
+                return Lang.T(
+                    "Ein an die Taskleiste angeheftetes Symbol entfernen Sie mit rechter Maustaste › „Von Taskleiste lösen“.\n\n" +
+                    "Wenn Sie die App nicht mehr verwenden, können Sie „USB-Debugging“ und die Entwickleroptionen auf Ihrem Android-Gerät wieder ausschalten.",
+                    "To remove an icon pinned to the taskbar: right-click it › \"Unpin from taskbar\".\n\n" +
+                    "If you no longer use the app, you can turn off \"USB debugging\" and the developer options on your Android device.");
+            }
+        }
+    }
+
+    // ================================================================== Gemeinsamer Teil (beide Apps gleich)
+    static class Setup
+    {
+        public static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", App.Id);
+        public static string LauncherPath { get { return Path.Combine(InstallDir, App.Exe); } }
+        static readonly string SelfPath = Assembly.GetExecutingAssembly().Location;
+        static readonly string SelfDir = Path.GetDirectoryName(SelfPath);
+        static readonly string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + App.Id;
+        static readonly string StartMenuLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App.Name + ".lnk");
+        static readonly string SettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), App.Id);
+        static readonly string LocalDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), App.Id);
+        static string Title { get { return App.Name; } }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            TaskDialog.IconSource = SelfPath;
+            bool quiet = args.Any(a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase));
+            bool uninstall = args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase))
+                             || (args.Length == 0 && SamePath(SelfDir, InstallDir));
+            try
+            {
+                return uninstall ? Uninstall(quiet) : Install(quiet);
+            }
+            catch (Exception ex)
+            {
+                if (!quiet) ShowError(Lang.T("Ein unerwarteter Fehler ist aufgetreten", "An unexpected error occurred"), ex.Message);
+                return 1;
+            }
+        }
+
+        // ------------------------------------------------------------------ Installieren
+        static int Install(bool quiet)
+        {
+            string source = Path.Combine(SelfDir, "app");
+            if (!File.Exists(Path.Combine(source, App.Exe)))
+            {
+                if (!quiet) ShowError(Lang.T("Die Installation ist fehlgeschlagen", "Installation failed"),
+                    Lang.T("Die Programmdateien wurden nicht gefunden. Entpacken Sie zuerst das gesamte ZIP-Archiv und starten Sie Setup.exe dann aus dem entpackten Ordner.",
+                           "The program files were not found. First extract the entire ZIP archive, then run Setup.exe from the extracted folder."));
+                return 2;
+            }
+            bool installed = Registry.CurrentUser.OpenSubKey(UninstallKey) != null;
+            bool option = installed ? App.OptionCurrent() : App.OptionDefault;
+
+            if (quiet) { DoInstall(source, option, null); return 0; }
+
+            var done = new TaskDialogPage
+            {
+                Title = Title, Icon = TaskDialogIcon.App,
+                Instruction = Lang.T(App.Name + " ist installiert", App.Name + " is installed"),
+                Content = App.DoneText + (installed ? "\n\n" + App.KeptText : ""),
+                VerificationText = Lang.T(App.Name + " jetzt starten", "Start " + App.Name + " now"),
+                VerificationChecked = true,
+                CommonButtons = TaskDialogButtons.Close
+            };
+            var first = new TaskDialogPage
+            {
+                Title = Title, Icon = TaskDialogIcon.App,
+                Instruction = installed ? Lang.T(App.Name + " neu installieren?", "Reinstall " + App.Name + "?")
+                                        : Lang.T(App.Name + " installieren?", "Install " + App.Name + "?"),
+                Content = App.Description + (installed ? "\n\n" + Lang.T("Die vorhandene Installation wird ersetzt. Ihre Einstellungen bleiben erhalten.",
+                                                                       "The existing installation will be replaced. Your settings are kept.") : ""),
+                Footer = Lang.T("Speicherort: ", "Location: ") + InstallDir,
+                VerificationText = App.OptionText, VerificationChecked = option,
+                CommonButtons = TaskDialogButtons.Cancel, DefaultButton = 100
+            };
+            first.Buttons.Add(new TaskDialogButton(100, installed ? Lang.T("Neu installieren", "Reinstall") : Lang.T("Installieren", "Install")));
+            first.OnButton = id =>
+            {
+                if (id != 100) return null;
+                bool chosen = first.Verification;
+                return new TaskDialogPage
+                {
+                    Title = Title, Icon = TaskDialogIcon.App, ProgressBar = true, AllowCancel = false,
+                    Instruction = Lang.T(App.Name + " wird installiert", "Installing " + App.Name),
+                    Content = Lang.T("Bitte warten …", "Please wait …"),
+                    CommonButtons = TaskDialogButtons.Cancel,
+                    Work = ctx =>
+                    {
+                        try { DoInstall(source, chosen, ctx); }
+                        catch (Exception ex) { ctx.Navigate(ErrorPage(Lang.T("Die Installation ist fehlgeschlagen", "Installation failed"), ex.Message)); return; }
+                        ctx.SetProgress(100);
+                        Thread.Sleep(300);
+                        ctx.Navigate(done);
+                    }
+                };
+            };
+
+            int result = TaskDialog.Show(first);
+            if (result == TaskDialogButtons.IdClose && done.Verification && File.Exists(LauncherPath))
+                Process.Start(new ProcessStartInfo(LauncherPath) { WorkingDirectory = InstallDir, UseShellExecute = true });
+            return 0;
+        }
+
+        static void DoInstall(string source, bool option, TaskDialogContext ctx)
+        {
+            Progress(ctx, 5);
+            // Ein von einer frueheren Deinstallation vorgemerktes Aufraeumen darf die neue Installation nicht loeschen
+            using (var ro = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce", true))
+                if (ro != null) ro.DeleteValue(App.Id + "Cleanup", false);
+            StopOwnProcesses(false);
+            Directory.CreateDirectory(InstallDir);
+
+            // Programmdateien kopieren (unveraenderte Dateien werden uebersprungen)
+            var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories);
+            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string rel = files[i].Substring(source.Length).TrimStart('\\');
+                string dest = Path.Combine(InstallDir, rel);
+                wanted.Add(dest);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                CopyFile(files[i], dest);
+                Progress(ctx, 10 + 70 * (i + 1) / files.Length);
+            }
+            // Setup.exe als Deinstallationsprogramm mitkopieren
+            string uninstaller = Path.Combine(InstallDir, "Setup.exe");
+            wanted.Add(uninstaller);
+            if (!SamePath(SelfPath, uninstaller)) CopyFile(SelfPath, uninstaller);
+            // Dateien einer alten Version entfernen
+            foreach (var f in Directory.GetFiles(InstallDir, "*", SearchOption.AllDirectories))
+                if (!wanted.Contains(f)) { try { File.Delete(f); } catch { } }
+
+            Progress(ctx, 85);
+            AppModel.CreateShortcut(StartMenuLink, LauncherPath, null, InstallDir, LauncherPath, App.Name, App.Id);
+            App.ApplyOption(option);
+
+            Progress(ctx, 95);
+            using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            {
+                k.SetValue("DisplayName", App.Name);
+                k.SetValue("DisplayVersion", App.Version);
+                k.SetValue("DisplayIcon", LauncherPath + ",0");
+                k.SetValue("Publisher", App.Publisher);
+                k.SetValue("InstallLocation", InstallDir);
+                k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
+                k.SetValue("EstimatedSize", (int)(DirSize(InstallDir) / 1024), RegistryValueKind.DWord);
+                k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                k.SetValue("UninstallString", "\"" + uninstaller + "\" /uninstall");
+                k.SetValue("QuietUninstallString", "\"" + uninstaller + "\" /uninstall /quiet");
+            }
+        }
+
+        // ------------------------------------------------------------------ Deinstallieren
+        static int Uninstall(bool quiet)
+        {
+            if (quiet) { DoUninstall(false); ScheduleFolderRemoval(); return 0; }
+
+            var done = new TaskDialogPage
+            {
+                Title = Title, Icon = TaskDialogIcon.App,
+                Instruction = Lang.T(App.Name + " wurde deinstalliert", App.Name + " has been uninstalled"),
+                Content = App.UninstalledText,
+                CommonButtons = TaskDialogButtons.Close
+            };
+            var first = new TaskDialogPage
+            {
+                Title = Title, Icon = TaskDialogIcon.App,
+                Instruction = Lang.T(App.Name + " deinstallieren?", "Uninstall " + App.Name + "?"),
+                Content = App.UninstallText,
+                VerificationText = App.DeleteSettingsText,
+                CommonButtons = TaskDialogButtons.Cancel, DefaultButton = 101
+            };
+            first.Buttons.Add(new TaskDialogButton(101, Lang.T("Deinstallieren", "Uninstall")));
+            bool ran = false;
+            first.OnButton = id =>
+            {
+                if (id != 101) return null;
+                bool deleteSettings = first.Verification;
+                return new TaskDialogPage
+                {
+                    Title = Title, Icon = TaskDialogIcon.App, ProgressBar = true, AllowCancel = false,
+                    Instruction = Lang.T(App.Name + " wird deinstalliert", "Uninstalling " + App.Name),
+                    Content = Lang.T("Bitte warten …", "Please wait …"),
+                    CommonButtons = TaskDialogButtons.Cancel,
+                    Work = ctx =>
+                    {
+                        try { ctx.SetProgress(20); DoUninstall(deleteSettings); ran = true; }
+                        catch (Exception ex) { ctx.Navigate(ErrorPage(Lang.T("Die Deinstallation ist fehlgeschlagen", "Uninstall failed"), ex.Message)); return; }
+                        ctx.SetProgress(100);
+                        Thread.Sleep(300);
+                        ctx.Navigate(done);
+                    }
+                };
+            };
+            TaskDialog.Show(first);
+            if (ran) ScheduleFolderRemoval();
+            return 0;
+        }
+
+        static void DoUninstall(bool deleteSettings)
+        {
+            // adb nicht beenden: ein laufender adb-Server wird auch von anderen Programmen genutzt.
+            // Bleibt adb.exe dadurch gesperrt, entfernt ScheduleFolderRemoval den Rest bei der naechsten Anmeldung.
+            StopOwnProcesses(false);
+            if (File.Exists(StartMenuLink)) File.Delete(StartMenuLink);
+            App.RemoveOption();
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+            if (Directory.Exists(InstallDir))
+                foreach (var f in Directory.GetFiles(InstallDir, "*", SearchOption.AllDirectories))
+                    if (!SamePath(f, SelfPath)) { try { File.Delete(f); } catch { } }
+            if (deleteSettings)
+            {
+                foreach (var d in new[] { SettingsDir, LocalDataDir })
+                    if (Directory.Exists(d)) { try { Directory.Delete(d, true); } catch { } }
+            }
+        }
+
+        // Installationsordner entfernen, nachdem sich Setup.exe beendet hat
+        static void ScheduleFolderRemoval()
+        {
+            if (!Directory.Exists(InstallDir)) return;
+            string rmdir = "rmdir /s /q \"" + InstallDir + "\"";
+            // Falls noch eine Datei gesperrt ist (z. B. laufender adb-Server): bei der naechsten Anmeldung entfernen
+            using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce"))
+                k.SetValue(App.Id + "Cleanup", "\"" + Path.Combine(Environment.SystemDirectory, "cmd.exe") + "\" /d /c " + rmdir);
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                "/d /c ping -n 3 127.0.0.1 >nul & " + rmdir + " & if not exist \"" + InstallDir + "\" reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce /v " + App.Id + "Cleanup /f")
+            { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() };
+            Process.Start(psi);
+        }
+
+        // ------------------------------------------------------------------ Hilfsfunktionen
+        // Nur die EIGENEN Prozesse beenden (Programmdatei oder Befehlszeile im Installationsordner).
+        // adb nur, wenn eine geaenderte adb.exe sonst nicht ersetzt werden kann: es ist ein gemeinsamer Server,
+        // den auch andere Programme nutzen.
+        static void StopOwnProcesses(bool includeAdb)
+        {
+            int self = Process.GetCurrentProcess().Id;
+            string dir = InstallDir.TrimEnd('\\') + "\\";
+            using (var s = new ManagementObjectSearcher("SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process"))
+            {
+                foreach (ManagementObject o in s.Get())
+                {
+                    int pid = Convert.ToInt32(o["ProcessId"]);
+                    if (pid == self) continue;
+                    string exe = (o["ExecutablePath"] as string) ?? "";
+                    string cmd = (o["CommandLine"] as string) ?? "";
+                    bool ours = exe.StartsWith(dir, StringComparison.OrdinalIgnoreCase) || cmd.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!ours) continue;
+                    if (!includeAdb && Path.GetFileName(exe).Equals("adb.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                    try { var p = Process.GetProcessById(pid); p.Kill(); p.WaitForExit(3000); } catch { }
+                }
+            }
+        }
+
+        static void CopyFile(string src, string dest)
+        {
+            if (File.Exists(dest) && SameContent(src, dest)) return;
+            try { File.Copy(src, dest, true); }
+            catch (IOException)
+            {
+                // Datei in Benutzung (z. B. adb-Server dieser App): eigenen Prozess beenden und erneut versuchen
+                StopOwnProcesses(true);
+                Thread.Sleep(500);
+                File.Copy(src, dest, true);
+            }
+        }
+
+        static bool SameContent(string a, string b)
+        {
+            var fa = new FileInfo(a); var fb = new FileInfo(b);
+            if (fa.Length != fb.Length) return false;
+            using (var h = SHA256.Create())
+            using (var sa = File.OpenRead(a))
+            using (var sb = File.Open(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                return h.ComputeHash(sa).SequenceEqual(h.ComputeHash(sb));
+        }
+
+        static long DirSize(string dir)
+        {
+            return Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        }
+
+        static bool SamePath(string a, string b)
+        {
+            return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void Progress(TaskDialogContext ctx, int pct) { if (ctx != null) ctx.SetProgress(pct); }
+
+        static TaskDialogPage ErrorPage(string instruction, string details)
+        {
+            return new TaskDialogPage
+            {
+                Title = Title, Icon = TaskDialogIcon.Error, Instruction = instruction,
+                Content = details, CommonButtons = TaskDialogButtons.Close
+            };
+        }
+
+        static void ShowError(string instruction, string details) { TaskDialog.Show(ErrorPage(instruction, details)); }
+    }
+}

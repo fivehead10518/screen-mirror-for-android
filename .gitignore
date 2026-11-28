@@ -1,0 +1,5 @@
+# Build-Ausgabe (build.ps1 schreibt nach ..\publish und %TEMP%)
+*.exe
+!third_party/**/*.exe
+*.zip
+*.pdb

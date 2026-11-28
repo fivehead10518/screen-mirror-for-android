@@ -1,0 +1,33 @@
+Android Screen Mirror - third-party components
+==============================================
+
+The following programs and libraries are included unmodified (from the official scrcpy package
+scrcpy-win64-v3.3.4). They belong to their respective authors and are licensed under the licenses named
+below. Source code and full license texts are available at the given addresses.
+
+scrcpy 3.3.4 (scrcpy.exe, scrcpy-server; the program icon is derived from scrcpy's icon.png)
+  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2025 Romain Vimont
+  License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
+  Source: https://github.com/Genymobile/scrcpy
+
+Android Debug Bridge 1.0.41 / platform-tools 36.0.0 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
+  Copyright (C) The Android Open Source Project
+  License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
+  Source: https://android.googlesource.com/platform/packages/modules/adb
+
+SDL2 (SDL2.dll)
+  Copyright (C) 1997-2025 Sam Lantinga
+  License: zlib License - https://www.libsdl.org/license.php
+  Source: https://github.com/libsdl-org/SDL
+
+FFmpeg (avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll)
+  Copyright (C) the FFmpeg developers
+  License: GNU Lesser General Public License 2.1 or later - https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source: https://ffmpeg.org/download.html
+
+libusb (libusb-1.0.dll)
+  Copyright (C) the libusb authors
+  License: GNU Lesser General Public License 2.1 or later - https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source: https://github.com/libusb/libusb
+
+The LGPL libraries are included as separate, replaceable DLL files.
