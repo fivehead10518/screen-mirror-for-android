@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">How Screen Mirror for Android works</title>
+  <desc id="desc">A Windows PC with a window that shows the screen of an Android phone standing next to it. The picture of the phone goes to the PC over Wi-Fi, mouse and keyboard input goes back to the phone. A USB cable is needed only once, for the first setup.</desc>
+  <!-- Colours from the app icon: teal #077063, Android green #30DD81, light grey monitor.
+       Same Fluent styling as the Mouse Bridge for Android picture: Segoe UI, light surface, soft shadows. -->
+  <defs>
+    <style>
+      text { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+      /* sizes chosen so the text is still ~14 px when GitHub scales the picture into the README column */
+      .title { fill: #1b1b1b; font-weight: 600; font-size: 19px; }
+      .body  { fill: #505050; font-size: 16px; }
+      .label { fill: #505050; font-size: 17px; }
+      .flow  { font-size: 15px; font-weight: 600; }
+      .num   { fill: #ffffff; font-weight: 600; font-size: 16px; text-anchor: middle; }
+    </style>
+    <linearGradient id="pcScreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#04473F"/>
+      <stop offset="0.55" stop-color="#077063"/>
+      <stop offset="1" stop-color="#2FA394"/>
+    </linearGradient>
+    <linearGradient id="devScreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1FB868"/>
+      <stop offset="0.5" stop-color="#30DD81"/>
+      <stop offset="1" stop-color="#A2F2C6"/>
+    </linearGradient>
+    <filter id="elev" x="-15%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.14"/>
+    </filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.25"/>
+    </filter>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#1FB868"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#077063"/>
+    </marker>
+    <path id="cursor" d="M0 0 L0 22 L6 17 L10 26 L14 24 L10 15 L18 15 Z" fill="#ffffff" stroke="#1b1b1b" stroke-width="1.5" stroke-linejoin="round"/>
+    <!-- the Android screen: drawn once, shown on the device and (smaller) in the window on the PC -->
+    <symbol id="androidScreen" viewBox="0 0 130 236">
+      <rect width="130" height="236" fill="url(#devScreen)"/>
+      <rect x="10" y="8" width="24" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
+      <rect x="104" y="8" width="16" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
+      <rect x="12" y="30" width="106" height="52" rx="14" fill="#ffffff" opacity="0.9"/>
+      <rect x="24" y="44" width="46" height="9" rx="4.5" fill="#077063"/>
+      <rect x="24" y="61" width="74" height="7" rx="3.5" fill="#077063" opacity="0.4"/>
+      <g fill="#ffffff" opacity="0.92">
+        <circle cx="31" cy="178" r="11"/><circle cx="65" cy="178" r="11"/><circle cx="99" cy="178" r="11"/>
+        <circle cx="31" cy="210" r="11"/><circle cx="65" cy="210" r="11"/><circle cx="99" cy="210" r="11"/>
+      </g>
+    </symbol>
+  </defs>
+
+  <!-- surface (own background: reads the same in GitHub's light and dark theme) -->
+  <rect x="1" y="1" width="958" height="498" rx="12" fill="#f3f3f3" stroke="#e5e5e5" stroke-width="1.5"/>
+
+  <!-- Windows PC -->
+  <g filter="url(#elev)">
+    <rect x="60" y="40" width="440" height="270" rx="12" fill="#202020"/>
+    <rect x="248" y="310" width="64" height="32" fill="#2b2b2b"/>
+    <rect x="196" y="342" width="168" height="10" rx="5" fill="#2b2b2b"/>
+  </g>
+  <rect x="73" y="53" width="414" height="244" rx="6" fill="url(#pcScreen)"/>
+  <!-- another window in the background -->
+  <rect x="96" y="84" width="196" height="132" rx="8" fill="#ffffff" opacity="0.88" filter="url(#soft)"/>
+  <rect x="108" y="98" width="70" height="8" rx="4" fill="#077063" opacity="0.5"/>
+  <rect x="108" y="116" width="120" height="6" rx="3" fill="#c8c8c8"/>
+  <rect x="108" y="130" width="96" height="6" rx="3" fill="#c8c8c8"/>
+  <!-- the mirror window: right third of the screen, exact aspect ratio of the device -->
+  <g filter="url(#elev)">
+    <rect x="352" y="60" width="114" height="210" rx="8" fill="#fbfbfb"/>
+  </g>
+  <rect x="362" y="68" width="34" height="6" rx="3" fill="#8a8a8a"/>
+  <rect x="436" y="68" width="8" height="6" rx="1.5" fill="#b0b0b0"/>
+  <rect x="450" y="68" width="8" height="6" rx="1.5" fill="#b0b0b0"/>
+  <svg x="356" y="80" width="106" height="186" viewBox="0 0 130 236" preserveAspectRatio="none">
+    <use href="#androidScreen"/>
+  </svg>
+  <use href="#cursor" transform="translate(408 196) scale(0.8)"/>
+  <!-- taskbar with the app icon -->
+  <path d="M73 277 H487 V291 a6 6 0 0 1 -6 6 H79 a6 6 0 0 1 -6 -6 Z" fill="#f3f3f3" opacity="0.92"/>
+  <rect x="256" y="281" width="12" height="12" rx="3" fill="#8a8a8a" opacity="0.7"/>
+  <rect x="274" y="281" width="12" height="12" rx="3" fill="#8a8a8a" opacity="0.7"/>
+  <rect x="292" y="281" width="12" height="12" rx="3" fill="#077063"/>
+  <rect x="295" y="285" width="6" height="4" rx="2" fill="#30DD81"/>
+  <rect x="294" y="294" width="8" height="2" rx="1" fill="#077063"/>
+  <!-- keyboard and mouse -->
+  <rect x="140" y="372" width="250" height="28" rx="6" fill="#ffffff" stroke="#d1d1d1" stroke-width="1.5" filter="url(#soft)"/>
+  <rect x="420" y="368" width="24" height="36" rx="12" fill="#ffffff" stroke="#d1d1d1" stroke-width="1.5" filter="url(#soft)"/>
+
+  <!-- Android phone / tablet -->
+  <rect x="696" y="58" width="152" height="262" rx="22" fill="#202020" filter="url(#elev)"/>
+  <svg x="707" y="71" width="130" height="236" viewBox="0 0 130 236">
+    <rect width="130" height="236" rx="10" fill="#ffffff"/>
+    <use href="#androidScreen"/>
+  </svg>
+
+  <!-- connection: picture to the PC, input to the device, over Wi-Fi -->
+  <g fill="none" stroke="#077063" stroke-width="4" stroke-linecap="round">
+    <path d="M582 178 a14 14 0 0 1 20 0"/>
+    <path d="M574 170 a25 25 0 0 1 36 0"/>
+    <path d="M566 162 a36 36 0 0 1 52 0"/>
+  </g>
+  <circle cx="592" cy="187" r="4" fill="#077063"/>
+  <path d="M684 120 L 512 120" fill="none" stroke="#1FB868" stroke-width="3.5" stroke-linecap="round" marker-end="url(#arrowGreen)"/>
+  <text class="flow" x="598" y="108" text-anchor="middle" style="fill:#14804A">screen</text>
+  <path d="M512 226 L 684 226" fill="none" stroke="#077063" stroke-width="3.5" stroke-linecap="round" marker-end="url(#arrowTeal)"/>
+  <text class="flow" x="598" y="250" text-anchor="middle" style="fill:#077063">mouse &amp; keys</text>
+
+  <!-- USB cable: only once, for the first setup -->
+  <path d="M772 328 C 772 380, 560 360, 512 296" fill="none" stroke="#9a9a9a" stroke-width="3" stroke-dasharray="7 6" stroke-linecap="round"/>
+  <rect x="760" y="318" width="24" height="10" rx="3" fill="#9a9a9a"/>
+  <rect x="498" y="288" width="14" height="12" rx="3" fill="#9a9a9a"/>
+  <text class="label" x="660" y="398" text-anchor="middle">USB cable – only once</text>
+
+  <!-- step badges on the picture -->
+  <g filter="url(#soft)">
+    <circle cx="659" cy="356" r="15" fill="#ffffff"/>
+    <circle cx="298" cy="262" r="15" fill="#ffffff"/>
+    <circle cx="540" cy="200" r="15" fill="#ffffff"/>
+  </g>
+  <text x="659" y="362" class="num" style="fill:#077063">1</text>
+  <text x="298" y="268" class="num" style="fill:#14804A">2</text>
+  <text x="540" y="206" class="num" style="fill:#616161">3</text>
+
+  <!-- device labels -->
+  <text class="label" x="280" y="29" text-anchor="middle">Windows PC</text>
+  <text class="label" x="772" y="44" text-anchor="middle">Android phone or tablet</text>
+  <text class="label" x="292" y="426" text-anchor="middle">one mouse and keyboard</text>
+
+  <!-- legend -->
+  <circle cx="70" cy="463" r="14" fill="#077063"/><text x="70" y="469" class="num">1</text>
+  <text class="title" x="94" y="458">Connect once by USB</text>
+  <text class="body" x="94" y="482">then Wi-Fi, cable can go</text>
+
+  <circle cx="380" cy="463" r="14" fill="#30DD81"/><text x="380" y="469" class="num" style="fill:#0b3d22">2</text>
+  <text class="title" x="404" y="458">Click the app icon</text>
+  <text class="body" x="404" y="482">the device opens in a window</text>
+
+  <circle cx="680" cy="463" r="14" fill="#616161"/><text x="680" y="469" class="num">3</text>
+  <text class="title" x="704" y="458">Use it from the PC</text>
+  <text class="body" x="704" y="482">with mouse and keyboard</text>
+</svg>
